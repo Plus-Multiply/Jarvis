@@ -1,0 +1,8 @@
+# Core PC/robot runtime. Install into a dedicated Python 3.12 environment.
+PyYAML>=6.0
+numpy>=1.26
+opencv-python>=4.8
+pyserial>=3.5
+python-dotenv>=1.0
+ultralytics>=8.3
+scipy>=1.11

@@ -1,0 +1,437 @@
+system:
+  # 全局软硬件切换开关：
+  # false = 纯软件 Mock 模式，适合当前只有 PC、没有机器人硬件的阶段。
+  # true  = 真实硬件模式，启用 ROS/SDK/麦克风/扬声器等硬件接口。
+  hardware_mode: true
+  project_name: "JARVIS"
+  language: "zh-CN"
+  # 树莓派上用 OpenCV DNN YOLO 跑追踪时，3Hz 比 10Hz 更稳，不容易把 CPU 打满。
+  loop_hz: 3
+  log_level: "INFO"
+
+orchestrator:
+  fetch:
+    # fetch = 找人/找目标/夹取/回来 的项目级组合任务。
+    # 最终演示优先：主动扫视和靠近，失败交给腕部定位/底层执行器暴露。
+    scan_steps: 12
+    approach_person_steps: 4
+    return_person_steps: 4
+    approach_target_steps: 20
+    allow_far_sample: false
+
+robot_exec:
+  # PC 主脑 + 树莓派执行器架构：
+  # - PC 运行 LLM/VLM/YOLO/ASR/TTS/Orchestrator。
+  # - 树莓派运行 demos/robot_exec_server.py，只负责拍照和执行动作。
+  # PC 主脑入口 pc_brain_main.py 会把 enabled 自动改为 true。
+  enabled: false
+  base_url: "http://172.30.65.115:8788"
+  timeout_sec: 20
+  use_remote_vision: true
+  use_remote_control: true
+  snapshot_jpeg_quality: 75
+
+demo_fixed_pickup:
+  # 演示救场能力：固定机器人起点、固定盒子位置，回放人工示教轨迹。
+  # true 时，touch/grasp/fetch 会优先执行 fixed_trajectories/fixed_box_pickup.json。
+  # 这不是通用视觉抓取，只用于稳定展示“语音 -> 机械臂夹取动作”闭环。
+  enabled: true
+  trajectory_path: "fixed_trajectories/fixed_box_pickup.json"
+  trigger_intents: ["touch", "grasp", "fetch"]
+  speed: 360
+  acceleration: 16
+  per_joint_delay_sec: 0.18
+  hold_sec: 0.35
+
+planning:
+  # 任务拆解播报：把“把瓶子给我”拆成找目标、靠近、夹取/触碰、返回等步骤。
+  # 这让评分时能看到系统具有 task planning 层，而不是直接执行单条动作。
+  enabled: true
+  speak_steps: true
+
+memory:
+  # 简单长期记忆：记录最近看到/操作过的目标位置，用于回答“刚刚的瓶子在哪”。
+  enabled: true
+  path: "memory/jarvis_memory.json"
+
+llm:
+  # 使用 DeepSeek 的 OpenAI-compatible Chat Completions API。
+  # 密钥不要写进代码或 YAML，运行前通过环境变量 DEEPSEEK_API_KEY 设置。
+  provider: "deepseek"
+  base_url: "https://api.deepseek.com"
+  api_key_env: "DEEPSEEK_API_KEY"
+  model: "deepseek-v4-flash"
+  timeout_sec: 30
+  temperature: 0.2
+  thinking:
+    type: "disabled"
+  # 无 API Key 时是否启用离线演示用 Mock LLM。
+  # 注意：课程正式展示建议配置真实 LLM API，以满足“意图泛化”要求。
+  enable_offline_mock: true
+
+audio:
+  # terminal = 即使 hardware_mode=true，也用终端输入文字，适合实体硬件调试。
+  # microphone = 使用麦克风 + ASR；auto = 软件模式终端输入、硬件模式麦克风输入。
+  input_mode: "terminal"
+  wake_word: "jarvis"
+  wake:
+    enabled: false
+    words: ["hi jarvis", "hey jarvis", "hi, jarvis", "hello jarvis", "你好 jarvis", "你好贾维斯", "小贾", "贾维斯"]
+    reply: "我在，怎么啦？"
+    ignore_reply: ""
+  sample_rate: 16000
+  asr_model: "whisper-1"
+  tts_voice: "alloy"
+  tts_speed: 1.0
+  # windows_sapi = 使用 Windows 本地语音合成，无需 API；print = 只打印文字。
+  tts_backend: "doubao_tts"
+  speak_in_software_mode: true
+  doubao_tts:
+    api_key_env: "DOUBAO_TTS_API_KEY"
+    endpoint: "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
+    resource_id: "seed-tts-2.0"
+    voice_type: "zh_female_vv_uranus_bigtts"
+    encoding: "mp3"
+    speed_ratio: 1.0
+    volume_ratio: 1.0
+    pitch_ratio: 1.0
+  # 树莓派无扬声器时，可把 TTS 音频通过局域网发回电脑播放。
+  # PC 端先运行：python demos/pc_audio_receiver.py --host 0.0.0.0 --port 8765
+  # 树莓派端可用环境变量覆盖 URL：
+  # export JARVIS_REMOTE_AUDIO_URL=http://电脑IP:8765/play
+  remote_player:
+    enabled: false
+    url: ""
+    timeout_sec: 8
+  sapi_rate: 0
+  sapi_volume: 100
+  sherpa_onnx:
+    enabled: true
+    asr_model_dir: "model/ASR/sherpa-onnx-paraformer-zh-small-2024-03-09"
+    paraformer_model: "model.int8.onnx"
+    tokens: "tokens.txt"
+    vad_model_dir: "model/VAD"
+    vad_model: "silero_vad.onnx"
+    provider: "cpu"
+    num_threads: 8
+    min_silence_duration: 0.25
+
+vision:
+  # software 模式下优先读取本地图片；留空则尝试打开 PC 摄像头。
+  mock_image_path: ""
+  webcam_index: 0
+  image_width: 640
+  image_height: 480
+  # 实体双摄像头标定：
+  # front = 前视/环境摄像头，用于场景描述、YOLO 识别、跟随目标。
+  # wrist = 腕部摄像头，用于后续近距离触碰定位；实测画面右旋 90 度，因此读取后逆时针校正。
+  default_camera: "front"
+  cameras:
+    front:
+      device: "/dev/video2"
+      role: "front"
+      rotate_deg: 0
+      fourcc: "MJPG"
+      fps: 30
+    wrist:
+      device: "/dev/video0"
+      role: "wrist"
+      rotate_deg: -90
+      fourcc: "MJPG"
+      fps: 30
+  # 目标深度估算的简化参数。真实硬件阶段建议替换为 RGB-D、双目或标定后的 PnP。
+  default_depth_m: 0.65
+  target_debug_dir: "target_debug"
+  # VLM 有时只返回 point 不返回 bbox；此时用该尺寸生成一个近距离操作参考框。
+  vlm_point_bbox_size: 90
+  locate:
+    front_prefer_detector: true
+    wrist_prefer_vlm: true
+  camera_intrinsics:
+    fx: 615.0
+    fy: 615.0
+    cx: 320.0
+    cy: 240.0
+  detector:
+    confidence_threshold: 0.35
+    # opencv_yolo = 使用 OpenCV DNN 运行 YOLO ONNX，适合树莓派避开 torch；
+    # opencv_face = 树莓派轻量人脸追踪；yolo = 使用 ultralytics 本地 YOLO；
+    # mock_open_vocab = 不依赖模型的演示框。
+    backend: "opencv_yolo"
+    face_scale_factor: 1.1
+    face_min_neighbors: 5
+    face_min_size: [50, 50]
+    onnx_model: "yolov8n.onnx"
+    opencv_yolo_target_classes: ["person"]
+    opencv_yolo_score_threshold: 0.35
+    opencv_yolo_nms_threshold: 0.45
+    # 实体追踪时禁止“检测失败后用 Mock 框继续移动”，丢目标就停车等待下一帧。
+    allow_mock_fallback: false
+    min_track_confidence: 0.25
+    # “红色盒子/红色目标”这类 YOLO COCO 不一定认识，先用 HSV 颜色检测兜底。
+    red_min_area: 400
+    yolo_model: "yolov8n.pt"
+    yolo_device: "cpu"
+    yolo_imgsz: 640
+  vlm:
+    enabled: true
+    # 火山方舟 Ark Responses API；不要把真实 API Key 写进代码或配置，使用环境变量。
+    provider: "volcengine_ark"
+    api_type: "responses"
+    base_url: "https://ark.cn-beijing.volces.com/api/v3"
+    api_key_env: "ARK_API_KEY"
+    model: "doubao-seed-1-6-vision-250815"
+    timeout_sec: 30
+    image_max_width: 384
+    jpeg_quality: 60
+    max_output_tokens: 180
+    thinking:
+      type: "disabled"
+
+control:
+  base:
+    max_linear_speed: 0.18
+    max_angular_speed: 0.35
+    manual_motion_speed: 220
+    manual_motion_duration_sec: 0.6
+    target_center_tolerance_px: 35
+    target_depth_m: 0.9
+    # 单目跟随不使用固定假深度；用 bbox 高度比例估计远近：
+    # 人框太小 -> 前进；人框太大 -> 后退；大小合适 -> 原地只做转向居中。
+    follow_depth_source: "bbox_height"
+    follow_linear_enabled: true
+    # 实测：当前连续速度接口中 positive linear 会表现成远离目标，因此跟随线速度单独翻转。
+    # 注意这不影响 manual_motion 的 forward/right 等标定动作。
+    follow_linear_sign: -1
+    target_bbox_height_ratio: 0.48
+    bbox_height_tolerance_ratio: 0.08
+    min_follow_linear_speed: 0.10
+    touch_align:
+      enabled: true
+      iterations: 18
+      target_bbox_height_ratio: 0.34
+      bbox_height_tolerance_ratio: 0.06
+      # 对触碰/夹取，“够近”比“正好等于某个比例”更重要：
+      # bbox 高度超过 min_operable 后即可进入腕部/机械臂阶段；超过 too_close 才后退。
+      min_operable_bbox_height_ratio: 0.32
+      too_close_bbox_height_ratio: 0.72
+      center_tolerance_px: 70
+      rotate_threshold_px: 180
+      lateral_enabled: false
+      force_wrist_min_bbox_height_ratio: 0.24
+      force_wrist_center_error_px: 170
+      approach_speed: 150
+      approach_duration_sec: 0.25
+      rotate_speed: 70
+      rotate_duration_sec: 0.18
+      lateral_speed: 120
+      lateral_duration_sec: 0.22
+      lost_stop_only: true
+      manipulate_after_approach: true
+      proceed_to_wrist_when_visible: true
+      sleep_sec: 0.2
+    pid:
+      kp_linear: 0.45
+      ki_linear: 0.0
+      kd_linear: 0.05
+      kp_angular: 0.0025
+      ki_angular: 0.0
+      kd_angular: 0.0004
+  arm:
+    planning_group: "arm"
+    end_effector_link: "gripper_tip"
+    touch_offset_m: 0.04
+    max_reach_m: 0.75
+    home_joints: [0.0, -0.7, 1.2, 0.0, 0.5, 0.0]
+    serial:
+      enabled: true
+      # 树莓派上实测驱动板串口为 /dev/ttyACM0；在 Windows PC 直连驱动板时再改成 COMx。
+      port: "/dev/ttyACM0"
+      baudrate: 1000000
+      timeout_sec: 0.5
+      speed: 3000
+      acceleration: 50
+      # 实体标定 Home。该姿态由手动单关节调试得到，较省空间且不下垂。
+      # 注意：机械臂动作结束后不要像底盘一样 torque off，否则肘关节可能因重力下落。
+      home_speed: 320
+      home_acceleration: 16
+      home_hold_sec: 0.18
+      home_move_order: ["shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "base", "gripper"]
+      home_positions:
+        base: 2048
+        shoulder_lift: 1500
+        elbow_flex: 2400
+        wrist_flex: 1400
+        wrist_roll: 1150
+        gripper: 2048
+      # 触碰任务的最小硬件测试姿态：从 Home 小幅伸出/下探，停顿后回 Home。
+      # 这不是最终视觉 IK，只用于证明机械臂可安全完成“轻触”闭环。
+      touch_stub_speed: 300
+      touch_stub_acceleration: 14
+      touch_stub_hold_sec: 0.25
+      touch_stub_positions:
+        elbow_flex: 2460
+        wrist_flex: 1340
+      # 真实近距离触碰动作序列。先进入预触碰位，再进一步伸出/下探到触碰位。
+      # 如果还碰不到，优先增大 touch_positions.elbow_flex 或减小 touch_positions.wrist_flex。
+      pre_touch_positions:
+        elbow_flex: 2950
+        wrist_flex: 1120
+      touch_positions:
+        elbow_flex: 3300
+        wrist_flex: 900
+      # 根据视觉 bbox 动态调整触碰姿态，而不是永远执行同一个固定动作。
+      # 如果某个方向动反了，优先调下面 gain 的正负号。
+      dynamic_touch:
+        enabled: true
+        speed: 450
+        acceleration: 18
+        per_joint_delay_sec: 0.16
+        pre_hold_sec: 0.25
+        hold_sec: 0.65
+        probe_hold_sec: 0.45
+        retreat_hold_sec: 0.15
+        # 主触碰后继续做 probe_steps 次小幅前探，避免“只摆姿态但没碰到”。
+        probe_steps: 2
+        probe_elbow_delta: 140
+        probe_wrist_delta: -60
+        target_center_y_ratio: 0.55
+        target_bbox_height_ratio: 0.34
+        base_x_gain: -180
+        base_max_offset: 220
+        elbow_size_gain: 260
+        elbow_max_offset: 260
+        wrist_y_gain: 180
+        wrist_max_offset: 180
+        grasp_hold_sec: 0.45
+      grasp_after_touch: false
+      grasp_close_position: 2094
+      grasp_open_position: 2048
+      # 调试真实触碰时先不要立即回 Home，否则很难判断是否接触。
+      # 验收演示如果希望动作结束后自动收回，可改成 true。
+      return_home_after_touch: false
+      touch_joint_order: ["base", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]
+      # 腕部视觉闭环：靠近后用腕部相机多次重定位，每次只让机械臂动一小步。
+      # 这是当前手眼/FK 还不可靠时最实用的通用触碰方案。
+      wrist_visual_servo:
+        enabled: true
+        iterations: 5
+        sleep_sec: 0.25
+        require_aligned_before_touch: false
+        speed: 360
+        acceleration: 14
+        per_joint_delay_sec: 0.12
+        settle_sec: 0.2
+        target_center_y_ratio: 0.56
+        x_tolerance: 0.24
+        y_tolerance: 0.30
+        min_touch_bbox_height_ratio: 0.42
+        too_close_bbox_height_ratio: 0.82
+        # 如果目标在画面左边但机械臂越偏越远，改 base_x_gain 的正负号。
+        base_x_gain: -95
+        base_step_limit: 100
+        # 如果目标在画面下方但机械臂越调越离谱，改 wrist_y_gain 的正负号。
+        wrist_y_gain: 90
+        wrist_step_limit: 90
+        # 目标太小时，认为还没靠近，逐步伸出 elbow 并压低 wrist。
+        extend_elbow_step: 130
+        extend_wrist_step: -55
+        retract_elbow_step: 90
+        elbow_step_limit: 160
+      # 主动触碰采样：触碰前让腕部相机随机械臂做小幅左右/前探，
+      # 每个动作后重新观测目标，形成“运动 + 视觉”的多视角估计。
+      active_touch_probe:
+        enabled: true
+        joints: ["base", "elbow_flex", "wrist_flex"]
+        max_offset_per_step: 190
+        speed: 420
+        acceleration: 18
+        per_joint_delay_sec: 0.10
+        settle_sec: 0.16
+        between_sample_sec: 0.10
+        pattern:
+          - label: "center"
+            offsets: {}
+          - label: "look_left"
+            offsets:
+              base: 90
+          - label: "look_right"
+            offsets:
+              base: -180
+          - label: "return_center"
+            offsets:
+              base: 90
+          - label: "extend_probe"
+            offsets:
+              elbow_flex: 130
+              wrist_flex: -55
+      # 正式演示阶段默认使用“视觉确认 + 安全固定轻触”，避免未标定 IK 乱动。
+      safe_touch_only: true
+      servo_ids:
+        base: 1
+        shoulder_lift: 2
+        elbow_flex: 3
+        wrist_flex: 4
+        wrist_roll: 5
+        gripper: 6
+      servo_ranges:
+        base:
+          min: 729
+          max: 3469
+        shoulder_lift:
+          min: 1527
+          max: 2217
+        elbow_flex:
+          min: 827
+          max: 3956
+        wrist_flex:
+          min: 776
+          max: 3037
+        wrist_roll:
+          min: 0
+          max: 4095
+        gripper:
+          min: 1916
+          max: 3521
+  serial_base:
+    # 兼容旧 car_control.py 的串口轮子控制方式。
+    enabled: true
+    # 树莓派上实测驱动板串口为 /dev/ttyACM0；在 Windows PC 直连驱动板时再改成 COMx。
+    port: "/dev/ttyACM0"
+    baudrate: 1000000
+    timeout_sec: 0.5
+    acceleration: 40
+    stop_acceleration: 8
+    stop_repeat: 3
+    stop_interval_sec: 0.03
+    torque_off_on_stop: true
+    max_raw_speed: 3400
+    wheel_ids:
+      left: 7
+      back: 8
+      right: 9
+    # 以下映射来自实体标定：
+    # 前进：left=-, back=0, right=+
+    # 左移：left=+, back=-, right=0
+    # 逆时针：left=+, back=+, right=+
+    linear_speed_to_raw: 1200
+    lateral_speed_to_raw: 850
+    angular_speed_to_raw: 360
+    motion_map:
+      forward: [-1, 0, 1]
+      backward: [1, 0, -1]
+      left: [1, -1, 0]
+      right: [-1, 1, 0]
+      rotate_ccw: [1, 1, 1]
+      rotate_cw: [-1, -1, -1]
+
+ros:
+  # 真实硬件模式下的 ROS 接口配置。
+  camera_topic: "/camera/image_raw"
+  cmd_vel_topic: "/lekiwi/cmd_vel"
+  arm_command_topic: "/arm_controller/command"
+  gripper_command_topic: "/gripper_controller/command"
+  base_frame: "base_link"
+  camera_frame: "camera_link"
+  arm_base_frame: "arm_base_link"
+  use_moveit: true

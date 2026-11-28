@@ -1,0 +1,4 @@
+# Optional microphone / offline speech recognition.
+sherpa-onnx
+sounddevice>=0.4
+soundfile>=0.12

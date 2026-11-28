@@ -1,0 +1,77 @@
+system:
+  project_name: "JARVIS Action Imitation"
+  log_level: "INFO"
+
+camera:
+  # 动作模仿需要看人，默认使用前视摄像头。
+  device: "/dev/video2"
+  width: 640
+  height: 480
+  fourcc: "MJPG"
+  fps: 30
+  rotate_deg: 0
+
+vlm:
+  provider: "volcengine_ark"
+  api_type: "responses"
+  base_url: "https://ark.cn-beijing.volces.com/api/v3"
+  api_key_env: "ARK_API_KEY"
+  model: "doubao-seed-1-6-vision-250815"
+  timeout_sec: 30
+  image_max_width: 384
+  jpeg_quality: 65
+  max_output_tokens: 220
+
+serial:
+  port: "/dev/ttyACM0"
+  baudrate: 1000000
+  timeout_sec: 0.5
+
+arm:
+  servo_ids:
+    base: 1
+    shoulder_lift: 2
+    elbow_flex: 3
+    wrist_flex: 4
+    wrist_roll: 5
+    gripper: 6
+  speed: 340
+  acceleration: 16
+  step_delay_sec: 0.12
+  home:
+    base: 2048
+    shoulder_lift: 1500
+    elbow_flex: 2400
+    wrist_flex: 1400
+    wrist_roll: 1150
+    gripper: 2048
+
+  # 安全预设动作。VLM 只能选择这些动作，不能自由输出危险舵机值。
+  presets:
+    neutral:
+      description: "自然待机，手臂收回"
+      poses:
+        - {base: 2048, shoulder_lift: 1500, elbow_flex: 2400, wrist_flex: 1400, wrist_roll: 1150, gripper: 2048}
+    raise_hand:
+      description: "举手或手臂向上"
+      poses:
+        - {base: 2048, shoulder_lift: 1500, elbow_flex: 2320, wrist_flex: 1260, wrist_roll: 1150, gripper: 2048}
+    point_forward:
+      description: "向前伸手或指向前方"
+      poses:
+        - {base: 2048, shoulder_lift: 1500, elbow_flex: 2520, wrist_flex: 1320, wrist_roll: 1150, gripper: 2048}
+    wave:
+      description: "挥手"
+      poses:
+        - {base: 1940, shoulder_lift: 1500, elbow_flex: 2320, wrist_flex: 1280, wrist_roll: 980, gripper: 2048}
+        - {base: 2140, shoulder_lift: 1500, elbow_flex: 2320, wrist_flex: 1280, wrist_roll: 1320, gripper: 2048}
+        - {base: 2048, shoulder_lift: 1500, elbow_flex: 2320, wrist_flex: 1280, wrist_roll: 1150, gripper: 2048}
+    bend_elbow:
+      description: "弯曲手臂、手靠近身体"
+      poses:
+        - {base: 2048, shoulder_lift: 1500, elbow_flex: 2200, wrist_flex: 1450, wrist_roll: 1150, gripper: 2048}
+
+paths:
+  output_dir: "action_imitation_output"
+  latest_image: "action_imitation_output/latest_arm_pose.jpg"
+  latest_result: "action_imitation_output/latest_vlm_result.json"

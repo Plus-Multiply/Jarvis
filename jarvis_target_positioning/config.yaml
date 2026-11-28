@@ -1,0 +1,164 @@
+system:
+  project_name: "JARVIS Target Positioning"
+  log_level: "INFO"
+
+camera:
+  # 触碰任务优先使用腕部摄像头。树莓派实测腕部为 /dev/video0，画面需逆时针旋转 90 度。
+  device: "/dev/video0"
+  width: 640
+  height: 480
+  fourcc: "MJPG"
+  fps: 30
+  rotate_deg: -90
+
+chessboard:
+  # 注意：这里是内角点数量，不是棋盘格方块数量。
+  inner_corners: [9, 6]
+  # 小棋盘实测方格边长 16.88mm。
+  square_size_m: 0.01688
+
+paths:
+  output_dir: "target_positioning_output"
+  intrinsics_file: "target_positioning_output/camera_intrinsics.json"
+  handeye_samples_file: "target_positioning_output/handeye_samples.json"
+  handeye_file: "target_positioning_output/handeye_calibration.json"
+  generic_touch_dir: "target_positioning_output/generic_touch"
+
+vlm:
+  # 通用目标定位使用 VLM 在图像中选出“用户描述的那个目标”的像素点。
+  # 密钥请通过环境变量 ARK_API_KEY 设置，不要写进配置文件。
+  enabled: true
+  api_type: "responses"
+  base_url: "https://ark.cn-beijing.volces.com/api/v3"
+  api_key_env: "ARK_API_KEY"
+  model: "doubao-seed-1-6-vision-250815"
+  timeout_sec: 45
+  image_max_width: 640
+  jpeg_quality: 82
+  max_output_tokens: 260
+  thinking:
+    type: "disabled"
+
+serial:
+  port: "/dev/ttyACM0"
+  baudrate: 1000000
+  timeout_sec: 0.5
+
+base:
+  wheel_ids:
+    left: 7
+    back: 8
+    right: 9
+  acc: 30
+  # 这是前面实体调试确认过的三轮方向映射。若现场发现前后反了，运行脚本时用 --approach-motion backward 临时反向。
+  motions:
+    forward: {left: -1, back: 0, right: 1}
+    backward: {left: 1, back: 0, right: -1}
+    left: {left: 1, back: -1, right: 0}
+    right: {left: -1, back: 1, right: 0}
+    rotate_ccw: {left: 1, back: 1, right: 1}
+    rotate_cw: {left: -1, back: -1, right: -1}
+  approach:
+    motion: "forward"
+    speed: 260
+    duration_sec: 0.45
+    steps: 0
+    settle_sec: 0.25
+
+arm:
+  servo_ids:
+    base: 1
+    shoulder_lift: 2
+    elbow_flex: 3
+    wrist_flex: 4
+    wrist_roll: 5
+    gripper: 6
+  home_positions:
+    base: 2048
+    shoulder_lift: 1500
+    elbow_flex: 2400
+    wrist_flex: 1400
+    wrist_roll: 1150
+    gripper: 2048
+  # 机械臂简化几何模型。最终需要按 SO101 实体尺寸继续微调。
+  kinematics:
+    base_height_m: 0.055
+    shoulder_offset_x_m: 0.025
+    upper_arm_m: 0.115
+    forearm_m: 0.115
+    wrist_m: 0.070
+    # raw 舵机位置到关节角的线性标定。sign/zero_raw 需要通过实测继续修。
+    joints:
+      base: {zero_raw: 2048, rad_per_raw: 0.00153398, sign: 1}
+      shoulder_lift: {zero_raw: 1500, rad_per_raw: 0.00153398, sign: -1}
+      elbow_flex: {zero_raw: 2400, rad_per_raw: 0.00153398, sign: 1}
+      wrist_flex: {zero_raw: 1400, rad_per_raw: 0.00153398, sign: -1}
+      wrist_roll: {zero_raw: 1150, rad_per_raw: 0.00153398, sign: 1}
+
+touch:
+  # 目标点默认认为在桌面平面上。真实桌面高度需要用机械臂 base 坐标系测量。
+  table_z_m: 0.025
+  pre_touch_offset_m: 0.035
+  touch_depth_m: 0.025
+  max_reach_m: 0.24
+  servo_speed: 320
+  servo_acc: 16
+  max_servo_delta: 750
+  require_enter_before_motion: true
+  gripper_open_pos: 2048
+  gripper_close_pos: 2094
+  grasp_after_touch: false
+
+handeye:
+  # 教程中的参考 link。当前代码把 wrist_roll 电机连接点近似为 FK 的末端 gripper/link。
+  reference_link: "wrist_roll_link"
+  require_enter_before_each_pose: true
+  servo_speed: 240
+  servo_acc: 12
+  settle_sec: 0.45
+  poses:
+    - {base: 2048, shoulder_lift: 1500, elbow_flex: 2400, wrist_flex: 1400, wrist_roll: 1150, gripper: 2048}
+    - {base: 1960, shoulder_lift: 1500, elbow_flex: 2360, wrist_flex: 1340, wrist_roll: 1080, gripper: 2048}
+    - {base: 2130, shoulder_lift: 1500, elbow_flex: 2360, wrist_flex: 1340, wrist_roll: 1220, gripper: 2048}
+    - {base: 2048, shoulder_lift: 1500, elbow_flex: 2480, wrist_flex: 1320, wrist_roll: 1050, gripper: 2048}
+    - {base: 2048, shoulder_lift: 1500, elbow_flex: 2300, wrist_flex: 1470, wrist_roll: 1250, gripper: 2048}
+    - {base: 1900, shoulder_lift: 1500, elbow_flex: 2440, wrist_flex: 1380, wrist_roll: 1150, gripper: 2048}
+    - {base: 2200, shoulder_lift: 1500, elbow_flex: 2440, wrist_flex: 1380, wrist_roll: 1150, gripper: 2048}
+    - {base: 1980, shoulder_lift: 1500, elbow_flex: 2520, wrist_flex: 1300, wrist_roll: 1000, gripper: 2048}
+    - {base: 2120, shoulder_lift: 1500, elbow_flex: 2520, wrist_flex: 1300, wrist_roll: 1300, gripper: 2048}
+    - {base: 2048, shoulder_lift: 1500, elbow_flex: 2220, wrist_flex: 1500, wrist_roll: 980, gripper: 2048}
+    - {base: 1940, shoulder_lift: 1500, elbow_flex: 2280, wrist_flex: 1450, wrist_roll: 1320, gripper: 2048}
+    - {base: 2160, shoulder_lift: 1500, elbow_flex: 2280, wrist_flex: 1450, wrist_roll: 1020, gripper: 2048}
+    # 下面几个姿态主要增加腕部 roll / pitch 的旋转信息量。若某个姿态看不到棋盘格，可在 Web 采样时跳过。
+    - {base: 2048, shoulder_lift: 1500, elbow_flex: 2400, wrist_flex: 1400, wrist_roll: 760, gripper: 2048}
+    - {base: 2048, shoulder_lift: 1500, elbow_flex: 2400, wrist_flex: 1400, wrist_roll: 1540, gripper: 2048}
+    - {base: 1940, shoulder_lift: 1500, elbow_flex: 2440, wrist_flex: 1280, wrist_roll: 760, gripper: 2048}
+    - {base: 2160, shoulder_lift: 1500, elbow_flex: 2440, wrist_flex: 1280, wrist_roll: 1540, gripper: 2048}
+    - {base: 2048, shoulder_lift: 1500, elbow_flex: 2580, wrist_flex: 1240, wrist_roll: 900, gripper: 2048}
+    - {base: 2048, shoulder_lift: 1500, elbow_flex: 2180, wrist_flex: 1540, wrist_roll: 1400, gripper: 2048}
+
+vision:
+  red_min_area: 1800
+  red_min_width: 35
+  red_min_height: 35
+  red_ignore_border_px: 20
+  save_debug_image: true
+
+target_localization:
+  # 多视角通用目标定位：机械臂带着腕部相机从多个小姿态观察目标，VLM 在每张图里选点，
+  # 再通过多条 base 坐标系相机射线求最小二乘交点。
+  min_observations: 2
+  max_ray_residual_m: 0.055
+  max_reach_m: 0.24
+  z_floor_m: 0.0
+  z_ceiling_m: 0.18
+  require_enter_before_each_view: true
+  settle_sec: 0.45
+  servo_speed: 260
+  servo_acc: 12
+  view_poses:
+    - {base: 2048, shoulder_lift: 1500, elbow_flex: 2400, wrist_flex: 1400, wrist_roll: 1150, gripper: 2048}
+    - {base: 1980, shoulder_lift: 1500, elbow_flex: 2380, wrist_flex: 1360, wrist_roll: 1040, gripper: 2048}
+    - {base: 2120, shoulder_lift: 1500, elbow_flex: 2380, wrist_flex: 1360, wrist_roll: 1260, gripper: 2048}
+    - {base: 2048, shoulder_lift: 1500, elbow_flex: 2480, wrist_flex: 1320, wrist_roll: 1150, gripper: 2048}
+    - {base: 2048, shoulder_lift: 1500, elbow_flex: 2300, wrist_flex: 1480, wrist_roll: 1150, gripper: 2048}
